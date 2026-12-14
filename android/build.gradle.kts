@@ -21,8 +21,8 @@ subprojects {
 
 // Older Flutter plugins hardcode an outdated compileSdk; align them with the app's.
 subprojects {
-    afterEvaluate {
-        extensions.findByType(com.android.build.gradle.LibraryExtension::class.java)?.apply {
+    plugins.withId("com.android.library") {
+        extensions.configure<com.android.build.gradle.LibraryExtension> {
             compileSdk = 36
         }
     }
