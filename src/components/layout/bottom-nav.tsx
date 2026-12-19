@@ -13,39 +13,28 @@ import {
   Award,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useUser, useDoc, useFirestore, useMemoFirebase } from '@/firebase';
-import { doc } from 'firebase/firestore';
-import { UserProfile } from '@/lib/types';
-import { useAdmin } from '@/hooks/useAdmin';
+import { useUser } from '@/firebase';
+import { useRbac } from '@/contexts/rbac-context';
 import { useLanguage } from '@/contexts/language-context';
 
 export function BottomNav() {
   const pathname = usePathname();
   const { user } = useUser();
-  const firestore = useFirestore();
-  const { isAdmin } = useAdmin();
+  const { can } = useRbac();
   const { t } = useLanguage();
-
-  const userDocRef = useMemoFirebase(() => {
-    if (!firestore || !user) return null;
-    return doc(firestore, 'users', user.uid);
-  }, [firestore, user]);
-  const { data: profile } = useDoc<UserProfile>(userDocRef);
 
   if (!user) {
     return null;
   }
 
-  const isNGO = profile?.role === 'ngo' || isAdmin;
-
   const navItems = [
-    { href: '/dashboard', label: t('nav.dash'), icon: LayoutDashboard },
-    { href: '/donations/list', label: t('nav.gifts'), icon: Gift },
-    ...(isNGO ? [{ href: '/ngo', label: 'NGO', icon: ShieldCheck }] : []),
-    { href: '/notifications', label: t('nav.notifications'), icon: Bell },
-    { href: '/live-maps', label: t('nav.liveMaps'), icon: Map },
-    { href: '/profile', label: t('nav.me'), icon: User },
-  ];
+    { href: '/dashboard', label: t('nav.dash'), icon: LayoutDashboard, permission: 'dashboard.view' as const },
+    { href: '/donations/list', label: t('nav.gifts'), icon: Gift, permission: 'donations.view_own' as const },
+    { href: '/ngo', label: 'NGO', icon: ShieldCheck, permission: 'ngo.view' as const },
+    { href: '/notifications', label: t('nav.notifications'), icon: Bell, permission: 'notifications.view' as const },
+    { href: '/live-maps', label: t('nav.liveMaps'), icon: Map, permission: 'maps.view' as const },
+    { href: '/profile', label: t('nav.me'), icon: User, permission: 'settings.view' as const },
+  ].filter((item) => can(item.permission));
 
   return (
     <div className="fixed inset-x-0 bottom-0 z-10 w-full border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 md:hidden">

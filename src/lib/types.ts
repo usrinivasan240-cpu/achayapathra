@@ -15,6 +15,12 @@ export type UserProfile = {
   address: string;
   phone: string;
   role: UserRole;
+  // RBAC fields
+  rbacRoleCode?: string;
+  accountStatus?: 'active' | 'suspended' | 'pending_verification';
+  verificationStatus?: 'pending' | 'verified' | 'rejected' | 'not_required';
+  organizationId?: string;
+  organizationName?: string;
   verified?: boolean;
   createdAt?: string;
   badges?: string[];

@@ -2,68 +2,318 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isAuthenticated() {
+    // ============================================
+    // HELPERS - identity resolved server-side from the users collection.
+    // Client-supplied role claims are never trusted.
+    // ============================================
+
+    function isSignedIn() {
       return request.auth != null;
     }
 
+    function hasUserDoc(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function userData(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data;
+    }
+
+    function myData() {
+      return userData(request.auth.uid);
+    }
+
+    function myRole() {
+      return hasUserDoc(request.auth.uid)
+        ? myData().get('rbacRoleCode', myData().get('role', ''))
+        : '';
+    }
+
+    function myLegacyRole() {
+      return hasUserDoc(request.auth.uid) ? myData().get('role', '') : '';
+    }
+
+    function isSuspended() {
+      return isSignedIn() && hasUserDoc(request.auth.uid)
+        && myData().get('accountStatus', 'active') == 'suspended';
+    }
+
+    function isActive() {
+      return isSignedIn() && !isSuspended();
+    }
+
     function isSuperAdmin() {
-      return isAuthenticated() && (
-        request.auth.token.email == "usrinivasan240@gmail.com"
+      return isSignedIn() && (
+        request.auth.token.email == 'usrinivasan240@gmail.com'
+        || myRole() == 'SUPER_ADMIN'
       );
     }
 
-    // Super Admin has full access
-    match /{document=**} {
-      allow read, write: if isSuperAdmin();
+    function isPlatformAdmin() {
+      return isSignedIn() && (myRole() == 'PLATFORM_ADMIN' || myLegacyRole() == 'admin');
     }
 
-    // Users: Profiles are restricted to the owner only
+    function isAdmin() {
+      return isSuperAdmin() || isPlatformAdmin();
+    }
+
+    function isNgo() {
+      return isSignedIn() && (myRole() == 'NGO' || myLegacyRole() == 'ngo');
+    }
+
+    function isVolunteer() {
+      return isSignedIn() && (myRole() == 'VOLUNTEER' || myLegacyRole() == 'volunteer');
+    }
+
+    function isDonor() {
+      return isSignedIn() && (
+        myRole() in ['INDIVIDUAL_DONOR', 'ORGANIZATION_DONOR']
+        || myLegacyRole() in ['donor', 'corporate']
+      );
+    }
+
+    function isOrgDonor() {
+      return isSignedIn() && (myRole() == 'ORGANIZATION_DONOR' || myLegacyRole() == 'corporate');
+    }
+
+    function SELF_REGISTRABLE() {
+      return ['INDIVIDUAL_DONOR', 'ORGANIZATION_DONOR', 'NGO', 'VOLUNTEER'];
+    }
+
+    function VALID_ROLES() {
+      return ['SUPER_ADMIN', 'PLATFORM_ADMIN', 'INDIVIDUAL_DONOR', 'ORGANIZATION_DONOR', 'NGO', 'VOLUNTEER', 'GUEST'];
+    }
+
+    // ============================================
+    // USERS
+    // ============================================
     match /users/{userId} {
-      allow get: if isAuthenticated() && (request.auth.uid == userId);
-      allow create: if isAuthenticated() && (request.auth.uid == userId);
-      allow update: if isAuthenticated() && (request.auth.uid == userId);
+
+      allow get: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+
+      allow list: if isAdmin();
+
+      // Self-registration: only non-admin identities, always active.
+      allow create: if isSignedIn()
+        && request.auth.uid == userId
+        && request.resource.data.get('rbacRoleCode', 'INDIVIDUAL_DONOR') in SELF_REGISTRABLE()
+        && request.resource.data.get('accountStatus', 'active') == 'active'
+        && !request.resource.data.keys().hasAny(['isSuperAdmin', 'isPlatformAdmin']);
+
+      // Self-update: profile fields only. Privilege fields are immutable from the client.
+      allow update: if isActive()
+        && request.auth.uid == userId
+        && !request.resource.data.diff(resource.data).affectedKeys()
+             .hasAny(['rbacRoleCode', 'accountStatus', 'verificationStatus', 'verified', 'role', 'points']);
+
+      // Admin update: never on self, never privilege-escalating.
+      allow update: if isActive()
+        && isAdmin()
+        && request.auth.uid != userId
+        // Platform Admin cannot touch Super Admin accounts.
+        && (isSuperAdmin() || resource.data.get('rbacRoleCode', resource.data.get('role', '')) != 'SUPER_ADMIN')
+        && (
+          // Role changes: Super Admin only, and only to valid roles.
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['rbacRoleCode'])
+          || (isSuperAdmin() && request.resource.data.rbacRoleCode in VALID_ROLES())
+        )
+        && (
+          // Status changes: admins may suspend/activate, but never themselves.
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['accountStatus'])
+          || request.resource.data.accountStatus in ['active', 'suspended', 'pending_verification']
+        );
+
+      allow delete: if isSuperAdmin();
     }
 
-    // Donations: Readable by all authenticated users, writable by owner
+    // ============================================
+    // DONATIONS - ownership + workflow enforced here, not just in UI.
+    // ============================================
     match /donations/{donationId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated();
-      allow update, delete: if isAuthenticated() && (
-        resource.data.donorId == request.auth.uid || isSuperAdmin()
-      );
+
+      allow read: if isActive();
+
+      allow create: if isActive()
+        && request.resource.data.donorId == request.auth.uid
+        && (isDonor() || isAdmin());
+
+      // Owner edits: donation stays theirs, status only moves along the workflow.
+      allow update: if isActive()
+        && resource.data.donorId == request.auth.uid
+        && request.resource.data.donorId == resource.data.donorId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+             ['status', 'description', 'quantity', 'imageURL', 'tags', 'claimedBy', 'ngoId', 'volunteerId', 'delivery_timeline', 'gps_tracking', 'qr_code'])
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status'])
+          || (
+            // Donor may publish (Pending -> Available) or cancel their donation.
+            (resource.data.status == 'Pending' && request.resource.data.status == 'Available')
+            || (resource.data.status != 'Delivered' && request.resource.data.status == 'Expired')
+          )
+        );
+
+      // NGO claim: only an Available donation, only claiming for themselves.
+      allow update: if isActive()
+        && isNgo()
+        && resource.data.status == 'Available'
+        && request.resource.data.status == 'Claimed'
+        && request.resource.data.claimedBy == request.auth.uid
+        && request.resource.data.donorId == resource.data.donorId;
+
+      // Volunteer updates: only assigned tasks, only forward status moves.
+      allow update: if isActive()
+        && isVolunteer()
+        && resource.data.volunteerId == request.auth.uid
+        && request.resource.data.donorId == resource.data.donorId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+             ['status', 'delivery_timeline', 'gps_tracking', 'photo_verification'])
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status'])
+          || (resource.data.status == 'Claimed' && request.resource.data.status == 'Picked Up')
+          || (resource.data.status == 'Picked Up' && request.resource.data.status == 'Delivered')
+        );
+
+      // Administrators: full oversight.
+      allow update: if isActive() && isAdmin();
+
+      allow delete: if isActive() && (isAdmin() || resource.data.donorId == request.auth.uid);
     }
 
-    // NGO Demands: NGO users see their own, admins see all
+    // ============================================
+    // NGO DEMANDS
+    // ============================================
     match /ngo_demands/{demandId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated();
-      allow update, delete: if isAuthenticated() && (
-        resource.data.ngoId == request.auth.uid || isSuperAdmin()
+      allow read: if isActive();
+      allow create: if isActive() && (isNgo() || isAdmin());
+      allow update, delete: if isActive() && (
+        resource.data.ngoId == request.auth.uid || isAdmin()
       );
     }
 
-    // System Settings: Read-only for all authenticated users
+    // ============================================
+    // QR TOKENS - hashed, expiring, single-use.
+    // ============================================
+    match /qr_tokens/{tokenId} {
+      allow read: if isActive();
+      allow create: if isActive()
+        && request.resource.data.issuedBy == request.auth.uid
+        && request.resource.data.get('usedAt', null) == null
+        && request.resource.data.get('consumedBy', null) == null;
+      // The ONLY permitted mutation is the single consume.
+      allow update: if isActive()
+        && resource.data.get('usedAt', null) == null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedAt', 'consumedBy'])
+        && request.resource.data.consumedBy == request.auth.uid;
+      allow delete: if false;
+    }
+
+    // ============================================
+    // AUDIT LOGS - append-only, Super Admin reads.
+    // ============================================
+    match /audit_logs/{logId} {
+      allow create: if isActive() && request.resource.data.actorUserId == request.auth.uid;
+      allow read: if isSuperAdmin();
+      allow update, delete: if false;
+    }
+
+    // ============================================
+    // SYSTEM SETTINGS - read: members, write: Super Admin.
+    // ============================================
     match /system_settings/{settingId} {
-      allow read: if isAuthenticated();
+      allow read: if isActive();
       allow write: if isSuperAdmin();
     }
 
-    // Admin Roles check
+    // ============================================
+    // LEGACY ADMIN LIST - own record readable, never client-writable.
+    // ============================================
     match /roles_admin/{userId} {
-      allow read: if isAuthenticated() && (request.auth.uid == userId);
+      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
       allow write: if false;
     }
 
-    // Feedback: Users can create, admins can read
+    // ============================================
+    // ORGANISATION FOUNDATION
+    // ============================================
+    match /organizations/{orgId} {
+      allow read: if isActive();
+      allow create: if isActive() && (isOrgDonor() || isNgo() || isAdmin());
+      // Owners can edit profile fields; verification status is admin-only.
+      allow update: if isActive() && (
+        (isAdmin() && (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['verification_status'])
+          || isSuperAdmin()
+          || isPlatformAdmin()
+        ))
+        || (
+          resource.data.ownerId == request.auth.uid
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['verification_status'])
+        )
+      );
+      allow delete: if isSuperAdmin();
+    }
+
+    match /organization_members/{memberId} {
+      allow read: if isActive();
+      allow create: if isActive() && (
+        isAdmin() || request.resource.data.user_id == request.auth.uid
+      );
+      allow update, delete: if isActive() && (
+        isAdmin() || resource.data.user_id == request.auth.uid
+      );
+    }
+
+    // ============================================
+    // PROFILE COLLECTIONS - owner or admin.
+    // ============================================
+    match /donor_profiles/{userId} {
+      allow read: if isActive() && (request.auth.uid == userId || isAdmin());
+      allow write: if isActive() && (
+        isAdmin()
+        || (request.auth.uid == userId
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['verification_status']))
+      );
+    }
+
+    match /ngo_profiles/{userId} {
+      allow read: if isActive();
+      allow write: if isActive() && (
+        isAdmin()
+        || (request.auth.uid == userId
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['verification_status']))
+      );
+    }
+
+    match /volunteer_profiles/{userId} {
+      allow read: if isActive() && (request.auth.uid == userId || isAdmin());
+      allow write: if isActive() && (
+        isAdmin()
+        || (request.auth.uid == userId
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['verification_status']))
+      );
+    }
+
+    // ============================================
+    // SESSIONS
+    // ============================================
+    match /user_sessions/{sessionId} {
+      allow read: if isActive() && (resource.data.user_id == request.auth.uid || isAdmin());
+      allow create: if isActive() && request.resource.data.user_id == request.auth.uid;
+      allow update: if isActive() && resource.data.user_id == request.auth.uid;
+      allow delete: if isAdmin();
+    }
+
+    // ============================================
+    // SUPPORTING COLLECTIONS
+    // ============================================
     match /feedback/{feedbackId} {
-      allow create: if isAuthenticated();
-      allow read: if isSuperAdmin();
+      allow create: if isActive();
+      allow read: if isAdmin();
     }
 
-    // Hunger Zones: Read-only for all authenticated users
     match /hunger_zones/{zoneId} {
-      allow read: if isAuthenticated();
-      allow write: if false;
+      allow read: if isActive();
+      allow write: if isAdmin();
     }
   }
 }

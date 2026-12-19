@@ -11,6 +11,9 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { Loader2 } from 'lucide-react';
 import { LanguageProvider } from '@/contexts/language-context';
+import { RbacProvider, useRbac } from '@/contexts/rbac-context';
+import { permissionForPath } from '@/lib/rbac/navigation';
+import { AccessDenied } from '@/components/auth/access-denied';
 
 const inter = Inter({ subsets: ['latin'] });
 
@@ -18,6 +21,7 @@ function AppLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, isUserLoading } = useUser();
+  const { can, isLoading: rbacLoading, role, isSuspended, accountStatus } = useRbac();
 
   const isPublicPage = ['/', '/signup', '/public-impact'].includes(pathname);
 
@@ -52,6 +56,29 @@ function AppLayout({ children }: { children: React.ReactNode }) {
 
   // For authenticated users, render the full application layout with navigation.
   if (user && !isPublicPage) {
+    const requiredPermission = permissionForPath(pathname);
+    const content = (() => {
+      if (isSuspended) {
+        return (
+          <AccessDenied
+            requiredPermission="account not suspended"
+            role={`${role} (${accountStatus})`}
+          />
+        );
+      }
+      if (rbacLoading) {
+        return (
+          <div className="flex min-h-[60vh] items-center justify-center">
+            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+          </div>
+        );
+      }
+      if (requiredPermission && !can(requiredPermission)) {
+        return <AccessDenied requiredPermission={requiredPermission} role={role} />;
+      }
+      return children;
+    })();
+
     return (
       <SidebarProvider>
         <div className="md:grid md:grid-cols-[220px_1fr] lg:grid-cols-[280px_1fr]">
@@ -60,7 +87,7 @@ function AppLayout({ children }: { children: React.ReactNode }) {
           </div>
           <div className="flex flex-col">
             <main className="flex min-h-screen flex-1 flex-col pb-16 md:pb-0">
-              {children}
+              {content}
             </main>
           </div>
         </div>
@@ -96,9 +123,11 @@ export default function RootLayout({
       </head>
       <body className={`${inter.className}`}>
         <FirebaseClientProvider>
-          <LanguageProvider>
-            <AppLayout>{children}</AppLayout>
-          </LanguageProvider>
+          <RbacProvider>
+            <LanguageProvider>
+              <AppLayout>{children}</AppLayout>
+            </LanguageProvider>
+          </RbacProvider>
         </FirebaseClientProvider>
         <Toaster />
       </body>

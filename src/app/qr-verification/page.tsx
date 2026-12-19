@@ -14,6 +14,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { SecureTokenVerifier } from '@/components/qr/secure-token-verifier';
 import {
   QrCode,
   ScanLine,
@@ -1025,7 +1026,7 @@ export default function QRVerificationPage() {
                 />
                 <ManualInput onVerify={verifyCode} />
               </div>
-              <div>
+              <div className="space-y-4">
                 {verificationResult ? (
                   <VerificationResult result={verificationResult} />
                 ) : (
@@ -1041,6 +1042,7 @@ export default function QRVerificationPage() {
                     </div>
                   </Card>
                 )}
+                <SecureTokenVerifier />
               </div>
             </div>
           </TabsContent>

@@ -54,10 +54,19 @@ const formSchema = z.object({
   password: z.string().min(6, 'Password must be at least 6 characters.'),
   phone: z.string().min(10, 'Please enter a valid phone number.'),
   address: z.string().min(5, 'Please enter a valid address.'),
-  role: z.enum(['donor', 'receiver', 'volunteer', 'ngo'], {
+  // Only self-registrable identities - admin roles can never be chosen here.
+  role: z.enum(['INDIVIDUAL_DONOR', 'ORGANIZATION_DONOR', 'NGO', 'VOLUNTEER'], {
     required_error: 'Please select a role.',
   }),
 });
+
+// Maps the RBAC identity to the legacy `role` field kept for existing features.
+const LEGACY_ROLE: Record<z.infer<typeof formSchema>['role'], 'donor' | 'ngo' | 'volunteer'> = {
+  INDIVIDUAL_DONOR: 'donor',
+  ORGANIZATION_DONOR: 'donor',
+  NGO: 'ngo',
+  VOLUNTEER: 'volunteer',
+};
 
 export default function SignUpPage() {
   const [isLoading, setIsLoading] = React.useState(false);
@@ -75,11 +84,12 @@ export default function SignUpPage() {
       password: '',
       phone: '',
       address: '',
-      role: 'donor',
+      role: 'INDIVIDUAL_DONOR',
     },
   });
 
   const selectedRole = form.watch('role');
+  const isOrgLike = selectedRole === 'NGO' || selectedRole === 'ORGANIZATION_DONOR';
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
     setIsLoading(true);
@@ -111,7 +121,11 @@ export default function SignUpPage() {
         displayName: values.name,
         phone: values.phone,
         address: values.address,
-        role: values.role,
+        role: LEGACY_ROLE[values.role],
+        rbacRoleCode: values.role,
+        accountStatus: 'active',
+        verificationStatus: values.role === 'NGO' || values.role === 'ORGANIZATION_DONOR' ? 'pending' : 'not_required',
+        organizationName: isOrgLike ? values.name : undefined,
         verified: false,
         points: 0,
         photoURL: '',
@@ -159,11 +173,11 @@ export default function SignUpPage() {
             <HeartHandshake className="h-10 w-10 text-primary" />
           </div>
           <CardTitle className="font-headline text-3xl">
-            {selectedRole === 'ngo' ? 'NGO Registration' : 'Create an Account'}
+            {selectedRole === 'NGO' ? 'NGO Registration' : selectedRole === 'ORGANIZATION_DONOR' ? 'Organisation Registration' : 'Create an Account'}
           </CardTitle>
           <CardDescription>
-            {selectedRole === 'ngo' 
-              ? 'Register your organization to access smart food requirements.' 
+            {isOrgLike
+              ? 'Register your organization to access smart food redistribution.'
               : 'Join our community to start sharing and receiving.'}
           </CardDescription>
         </CardHeader>
@@ -183,10 +197,10 @@ export default function SignUpPage() {
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
-                        <SelectItem value="donor">Individual Donor / Restaurant</SelectItem>
-                        <SelectItem value="ngo">NGO / Social Organization</SelectItem>
-                        <SelectItem value="volunteer">Volunteer / Delivery Partner</SelectItem>
-                        <SelectItem value="receiver">Individual in Need</SelectItem>
+                        <SelectItem value="INDIVIDUAL_DONOR">Individual Donor</SelectItem>
+                        <SelectItem value="ORGANIZATION_DONOR">Organisation Donor</SelectItem>
+                        <SelectItem value="NGO">NGO / Social Organization</SelectItem>
+                        <SelectItem value="VOLUNTEER">Volunteer / Delivery Partner</SelectItem>
                       </SelectContent>
                     </Select>
                     <FormMessage />
@@ -199,17 +213,17 @@ export default function SignUpPage() {
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>
-                      {selectedRole === 'ngo' ? 'Organization Name' : 'Full Name'}
+                      {isOrgLike ? 'Organization Name' : 'Full Name'}
                     </FormLabel>
                     <FormControl>
                       <div className="relative">
-                        {selectedRole === 'ngo' ? (
+                        {isOrgLike ? (
                           <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                         ) : (
                           <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                         )}
                         <Input
-                          placeholder={selectedRole === 'ngo' ? "e.g., Hope Foundation" : "e.g., John Doe"}
+                          placeholder={isOrgLike ? "e.g., Hope Foundation" : "e.g., John Doe"}
                           {...field}
                           className="pl-10"
                           disabled={isLoading}
@@ -226,7 +240,7 @@ export default function SignUpPage() {
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>
-                      {selectedRole === 'ngo' ? 'Organization Email' : 'Email Address'}
+                      {isOrgLike ? 'Organization Email' : 'Email Address'}
                     </FormLabel>
                     <FormControl>
                       <div className="relative">
@@ -284,7 +298,7 @@ export default function SignUpPage() {
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>
-                      {selectedRole === 'ngo' ? 'Organization Phone' : 'Phone Number'}
+                      {isOrgLike ? 'Organization Phone' : 'Phone Number'}
                     </FormLabel>
                     <FormControl>
                       <div className="relative">
@@ -307,7 +321,7 @@ export default function SignUpPage() {
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>
-                      {selectedRole === 'ngo' ? 'Office Address' : 'Address'}
+                      {isOrgLike ? 'Office Address' : 'Address'}
                     </FormLabel>
                     <FormControl>
                       <div className="relative">
@@ -328,7 +342,7 @@ export default function SignUpPage() {
                 {isLoading ? (
                   <Loader2 className="mr-2 h-5 w-5 animate-spin" />
                 ) : (
-                  selectedRole === 'ngo' ? 'Complete NGO Registration' : 'Sign Up'
+                  selectedRole === 'NGO' ? 'Complete NGO Registration' : 'Sign Up'
                 )}
               </Button>
             </form>
