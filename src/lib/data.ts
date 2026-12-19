@@ -5,23 +5,35 @@ import { Timestamp } from 'firebase/firestore';
 // HELPER FUNCTIONS
 // ============================================
 
+// Deterministic PRNG so server and client render identical mock data (avoids hydration mismatches)
+const mulberry32 = (seed: number) => () => {
+  seed |= 0;
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+const random = mulberry32(20260101);
+
+// Fixed reference time keeps mock data stable across renders
+const MOCK_NOW = new Date('2026-01-01T00:00:00Z').getTime();
+
 const randomDate = (daysAgo: number, daysForward: number = 0): Timestamp => {
-  const now = Date.now();
-  const offset = (Math.random() * daysAgo - daysForward) * 24 * 60 * 60 * 1000;
-  return Timestamp.fromDate(new Date(now - Math.abs(offset) + (daysForward > 0 ? offset : 0)));
+  const offset = (random() * daysAgo - daysForward) * 24 * 60 * 60 * 1000;
+  return Timestamp.fromDate(new Date(MOCK_NOW - Math.abs(offset) + (daysForward > 0 ? offset : 0)));
 };
 
 const futureDate = (hoursAhead: number): Timestamp => {
-  return Timestamp.fromDate(new Date(Date.now() + hoursAhead * 60 * 60 * 1000));
+  return Timestamp.fromDate(new Date(MOCK_NOW + hoursAhead * 60 * 60 * 1000));
 };
 
 const pastDate = (hoursAgo: number): Timestamp => {
-  return Timestamp.fromDate(new Date(Date.now() - hoursAgo * 60 * 60 * 1000));
+  return Timestamp.fromDate(new Date(MOCK_NOW - hoursAgo * 60 * 60 * 1000));
 };
 
-const pick = <T>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
-const rand = (min: number, max: number) => Math.floor(Math.random() * (max - min + 1)) + min;
-const randFloat = (min: number, max: number) => Math.random() * (max - min) + min;
+const pick = <T>(arr: T[]): T => arr[Math.floor(random() * arr.length)];
+const rand = (min: number, max: number) => Math.floor(random() * (max - min + 1)) + min;
+const randFloat = (min: number, max: number) => random() * (max - min) + min;
 
 // ============================================
 // CONSTANTS
@@ -297,10 +309,10 @@ const generateDonations = (): Donation[] => {
   for (let i = 0; i < 550; i++) {
     const city = pick(TN_CITIES);
     const district = pick(TN_DISTRICTS);
-    const lat = 8.0 + Math.random() * 4.5;
-    const lng = 76.0 + Math.random() * 4.5;
+    const lat = 8.0 + random() * 4.5;
+    const lng = 76.0 + random() * 4.5;
     const status = (() => {
-      const r = Math.random();
+      const r = random();
       let acc = 0;
       for (let j = 0; j < statuses.length; j++) {
         acc += weights[j];
@@ -327,7 +339,7 @@ const generateDonations = (): Donation[] => {
       cookedTime: pastDate(rand(1, 12)),
       createdAt: randomDate(90),
       description: `Fresh ${foodName.toLowerCase()} prepared with care. Available for immediate pickup.`,
-      tags: [pick(['High Protein', 'Child Friendly', 'Elderly Suitable', 'Emergency Meal', 'Vegetarian', 'Vegan']), pick(['Fresh', 'Packaged', 'Hot Meal', 'Ready to Eat'])].filter(() => Math.random() > 0.5),
+      tags: [pick(['High Protein', 'Child Friendly', 'Elderly Suitable', 'Emergency Meal', 'Vegetarian', 'Vegan']), pick(['Fresh', 'Packaged', 'Hot Meal', 'Ready to Eat'])].filter(() => random() > 0.5),
       donor: {
         id: `donor-${String(rand(1, 50)).padStart(3, '0')}`,
         name: pick(VOLUNTEER_FIRST_NAMES) + ' ' + pick(VOLUNTEER_LAST_NAMES),
@@ -338,7 +350,7 @@ const generateDonations = (): Donation[] => {
       lat,
       lng,
       imageURL: `https://picsum.photos/seed/food${i}/400/300`,
-      trackingId: `TRK-${Math.random().toString(36).substr(2, 9).toUpperCase()}`,
+      trackingId: `TRK-${random().toString(36).substr(2, 9).toUpperCase()}`,
       claimedBy: status !== 'Available' ? `vol-${String(rand(1, 100)).padStart(4, '0')}` : undefined,
       volunteerId: ['Picked Up', 'Delivered'].includes(status) ? `vol-${String(rand(1, 100)).padStart(4, '0')}` : undefined,
       ngoId: ['Claimed', 'Picked Up', 'Delivered'].includes(status) ? `ngo-${String(rand(1, 50)).padStart(3, '0')}` : undefined,
@@ -371,8 +383,8 @@ const generateDonations = (): Donation[] => {
 const generateNGOs = (): NGODetails[] => {
   return Array.from({ length: 100 }, (_, i) => {
     const city = pick(TN_CITIES);
-    const lat = 8.0 + Math.random() * 4.5;
-    const lng = 76.0 + Math.random() * 4.5;
+    const lat = 8.0 + random() * 4.5;
+    const lng = 76.0 + random() * 4.5;
     return {
       id: `ngo-${String(i + 1).padStart(3, '0')}`,
       userId: `ngo-${String(i + 1).padStart(3, '0')}`,
@@ -389,7 +401,7 @@ const generateNGOs = (): NGODetails[] => {
       address: `${rand(1, 99)} ${pick(STREET_NAMES)}, ${city}`,
       lat,
       lng,
-      verified: Math.random() > 0.15,
+      verified: random() > 0.15,
       rating: randFloat(3.0, 5.0),
       totalServed: rand(100, 10000),
       totalReceived: rand(100, 10000),
@@ -409,14 +421,14 @@ const generateHungerZones = (): HungerZone[] => {
     zones.push({
       id: `hz-${String(i + 1).padStart(3, '0')}`,
       zone_name: `${city} Central`,
-      geo_location: { lat: 8.0 + Math.random() * 4.5, lng: 76.0 + Math.random() * 4.5 },
+      geo_location: { lat: 8.0 + random() * 4.5, lng: 76.0 + random() * 4.5 },
       weekly_request_count: rand(200, 2000),
       avg_meals_required: rand(500, 5000),
       last_30_days_growth_rate: randFloat(-5, 20),
       hunger_risk_score: rand(15, 95),
       population: rand(50000, 2000000),
       povertyRate: randFloat(5, 40),
-      foodDesert: Math.random() > 0.7,
+      foodDesert: random() > 0.7,
     });
   });
   return zones;
@@ -443,8 +455,8 @@ const generateCorporates = (): CorporateProfile[] => {
         id: `branch-${i}-${j}`,
         name: `${CORPORATE_NAMES[i % CORPORATE_NAMES.length]} ${city} Branch ${j + 1}`,
         address: `${rand(1, 99)} ${pick(STREET_NAMES)}, ${city}`,
-        lat: 8.0 + Math.random() * 4.5,
-        lng: 76.0 + Math.random() * 4.5,
+        lat: 8.0 + random() * 4.5,
+        lng: 76.0 + random() * 4.5,
         city,
         state: 'Tamil Nadu',
         pincode: String(rand(600000, 640000)),
@@ -452,7 +464,7 @@ const generateCorporates = (): CorporateProfile[] => {
         managerPhone: `9${rand(8000000000, 9999999999)}`,
         employeeCount: rand(50, 2000),
         totalDonations: rand(10, 200),
-        isActive: Math.random() > 0.1,
+        isActive: random() > 0.1,
       })),
       employeeCount: rand(100, 50000),
       activeEmployees: rand(50, 10000),
@@ -466,7 +478,7 @@ const generateCorporates = (): CorporateProfile[] => {
       phone: `9${rand(8000000000, 9999999999)}`,
       email: `csr@${CORPORATE_NAMES[i % CORPORATE_NAMES.length].toLowerCase().replace(/[^a-z]/g, '')}.com`,
       address: `${rand(1, 99)} ${pick(STREET_NAMES)}, ${city}`,
-      verified: Math.random() > 0.2,
+      verified: random() > 0.2,
     };
   });
 };
@@ -537,8 +549,8 @@ const generateWards = (): Ward[] => {
         hungerRiskScore: rand(15, 90),
         foodWasteKg: rand(50, 2000),
         weeklyGrowthRate: randFloat(-5, 15),
-        lat: 8.0 + Math.random() * 4.5,
-        lng: 76.0 + Math.random() * 4.5,
+        lat: 8.0 + random() * 4.5,
+        lng: 76.0 + random() * 4.5,
       });
     }
   });
@@ -555,8 +567,8 @@ const generateEmergencyEvents = (): EmergencyEvent[] => {
   for (let i = 0; i < 25; i++) {
     const type = types[i % types.length];
     const district = pick(TN_DISTRICTS);
-    const lat = 8.0 + Math.random() * 4.5;
-    const lng = 76.0 + Math.random() * 4.5;
+    const lat = 8.0 + random() * 4.5;
+    const lng = 76.0 + random() * 4.5;
     const mealsRequired = rand(1000, 100000);
     events.push({
       id: `emergency-${String(i + 1).padStart(3, '0')}`,
@@ -597,8 +609,8 @@ const generateCertificates = (): Certificate[] => {
       description: `Awarded for outstanding contribution to food redistribution and hunger alleviation in Tamil Nadu.`,
       issuedDate: randomDate(365),
       issuedBy: 'Achayapathra Foundation',
-      qrCode: `CERT-${Math.random().toString(36).substr(2, 12).toUpperCase()}`,
-      verificationUrl: `https://achayapathra.gov.in/verify/${Math.random().toString(36).substr(2, 12)}`,
+      qrCode: `CERT-${random().toString(36).substr(2, 12).toUpperCase()}`,
+      verificationUrl: `https://achayapathra.gov.in/verify/${random().toString(36).substr(2, 12)}`,
       validUntil: futureDate(365 * 2),
     });
   }
@@ -675,8 +687,8 @@ const generateComplaints = (): Complaint[] => {
       status: pick(['open', 'in_progress', 'resolved', 'closed'] as const),
       priority: pick(['low', 'medium', 'high'] as const),
       createdAt: randomDate(60),
-      resolvedAt: Math.random() > 0.5 ? randomDate(30) : undefined,
-      donationId: Math.random() > 0.5 ? `don-${String(rand(1, 550)).padStart(4, '0')}` : undefined,
+      resolvedAt: random() > 0.5 ? randomDate(30) : undefined,
+      donationId: random() > 0.5 ? `don-${String(rand(1, 550)).padStart(4, '0')}` : undefined,
     });
   }
   return complaints;
@@ -715,7 +727,7 @@ const generateNotifications = (): Notification[] => {
         'Platform will be under maintenance tonight.',
         'Your donation certificate is ready for download.',
       ]),
-      read: Math.random() > 0.4,
+      read: random() > 0.4,
       createdAt: randomDate(30),
       actionUrl: `/donations/${String(rand(1, 550)).padStart(4, '0')}`,
     });

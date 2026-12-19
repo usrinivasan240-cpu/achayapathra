@@ -97,14 +97,8 @@ function StatCard({ title, value, icon: Icon, color, bgColor }: {
 function ComplaintDetailDialog({ complaint, open, onOpenChange }: {
   complaint: Complaint | null; open: boolean; onOpenChange: (open: boolean) => void;
 }) {
-  if (!complaint) return null;
-
-  const statusConfig = STATUS_CONFIG[complaint.status];
-  const typeConfig = TYPE_CONFIG[complaint.type];
-  const priorityConfig = PRIORITY_CONFIG[complaint.priority];
-  const StatusIcon = statusConfig.icon;
-
   const timeAgo = React.useMemo(() => {
+    if (!complaint) return '';
     const now = Date.now();
     const created = complaint.createdAt.toMillis();
     const diffMs = now - created;
@@ -115,7 +109,14 @@ function ComplaintDetailDialog({ complaint, open, onOpenChange }: {
     if (diffMins < 60) return `${diffMins}m ago`;
     if (diffHours < 24) return `${diffHours}h ago`;
     return `${diffDays}d ago`;
-  }, [complaint.createdAt]);
+  }, [complaint]);
+
+  if (!complaint) return null;
+
+  const statusConfig = STATUS_CONFIG[complaint.status];
+  const typeConfig = TYPE_CONFIG[complaint.type];
+  const priorityConfig = PRIORITY_CONFIG[complaint.priority];
+  const StatusIcon = statusConfig.icon;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

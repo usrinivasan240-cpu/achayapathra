@@ -153,7 +153,7 @@ export default function PublicImpactPage() {
 
   return (
     <>
-      <style jsx global>{`
+      <style>{`
         @keyframes drip {
           0% { transform: translateY(-20px); opacity: 0; }
           20% { opacity: 1; }

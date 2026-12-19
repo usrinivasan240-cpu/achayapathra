@@ -1062,7 +1062,7 @@ export default function QRVerificationPage() {
         </Tabs>
       </main>
 
-      <style jsx global>{`
+      <style>{`
         @keyframes scanLine {
           0% { top: 0%; }
           50% { top: 100%; }

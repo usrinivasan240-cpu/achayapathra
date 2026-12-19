@@ -212,8 +212,8 @@ export default function LiveMapsPage() {
 
     if (showHungerZones) {
       mockHungerZones.forEach((hz) => {
-        if (hz.lat && hz.lng) {
-          const marker = L.marker([hz.lat, hz.lng], { icon: markerIcons.hunger(hz.hunger_risk_score || 50) })
+        if (hz.geo_location?.lat && hz.geo_location?.lng) {
+          const marker = L.marker([hz.geo_location.lat, hz.geo_location.lng], { icon: markerIcons.hunger(hz.hunger_risk_score || 50) })
             .bindPopup(`<div style="font-family:system-ui;min-width:140px"><b>${hz.zone_name}</b><br/><span style="color:${getRiskColor(hz.hunger_risk_score || 50)}">Risk: ${getRiskLabel(hz.hunger_risk_score || 50)} (${hz.hunger_risk_score})</span><br/><span style="color:#666">Pop: ${((hz.population || 0) / 1000).toFixed(0)}K</span></div>`)
             .addTo(map);
           layers.hunger.push(marker);

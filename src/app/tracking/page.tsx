@@ -3,8 +3,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Image from 'next/image';
 import { QRCodeSVG } from 'qrcode.react';
-import jsPDF from 'jspdf';
-import html2canvas from 'html2canvas';
 import {
   Search,
   MapPin,
@@ -771,6 +769,10 @@ export default function TrackingPage() {
                       const el = document.getElementById('tracking-certificate-area');
                       if (!el) return;
                       try {
+                        const [{ default: html2canvas }, { default: jsPDF }] = await Promise.all([
+                          import('html2canvas'),
+                          import('jspdf'),
+                        ]);
                         const canvas = await html2canvas(el, { scale: 2, backgroundColor: '#ffffff' });
                         const imgData = canvas.toDataURL('image/png');
                         const pdf = new jsPDF('l', 'mm', 'a4');

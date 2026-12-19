@@ -61,6 +61,14 @@ export default function LoginPage() {
               Sign Up
             </Link>
           </div>
+          <div className="mt-2 text-center text-sm">
+            <Link
+              href="/apk"
+              className="font-medium text-muted-foreground hover:text-primary hover:underline"
+            >
+              📱 Download the Android app (APK)
+            </Link>
+          </div>
         </CardContent>
       </Card>
 

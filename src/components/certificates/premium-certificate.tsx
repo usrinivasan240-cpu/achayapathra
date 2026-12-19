@@ -2,8 +2,6 @@
 
 import React, { useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import jsPDF from 'jspdf';
-import html2canvas from 'html2canvas';
 import {
   Award, Download, Share2, Printer, Linkedin, MessageCircle, Mail,
   CheckCircle2, Shield, Leaf, Users, Truck, MapPin, Zap, Heart,
@@ -117,6 +115,7 @@ export function PremiumCertificate({
     if (!el) return null;
     await new Promise((r) => setTimeout(r, 500));
     try {
+      const { default: html2canvas } = await import('html2canvas');
       return await html2canvas(el, {
         scale: 2,
         backgroundColor: '#ffffff',
@@ -139,6 +138,7 @@ export function PremiumCertificate({
       const canvas = await captureElement();
       if (!canvas) { alert('PDF generation failed. Using Print instead.'); window.print(); setIsExporting(false); return; }
       const imgData = canvas.toDataURL('image/png', 1.0);
+      const { default: jsPDF } = await import('jspdf');
       const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
       const pdfWidth = pdf.internal.pageSize.getWidth();
       const pdfHeight = pdf.internal.pageSize.getHeight();
