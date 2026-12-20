@@ -2,11 +2,12 @@
 
 import * as React from 'react';
 import { useDropzone, FileRejection, Accept } from 'react-dropzone';
-import { UploadCloud as ImageIcon, X, Camera } from 'lucide-react';
+import { UploadCloud as ImageIcon, X, Camera, CheckCircle2, AlertTriangle, Loader2, Sparkles } from 'lucide-react';
 import { useFormContext, Controller } from 'react-hook-form';
 import { cn } from '@/lib/utils';
 import { Button } from './button';
 import Image from 'next/image';
+import { aiSafeFoodCheck, AiSafeFoodCheckOutput } from '@/ai/flows/ai-safe-food-check';
 import {
   Dialog,
   DialogContent,
@@ -137,6 +138,30 @@ export function ImageUpload({ name, label, accept, maxSize }: ImageUploadProps) 
   const { control, setValue, setError, clearErrors, formState: { errors } } = useFormContext();
   const [preview, setPreview] = React.useState<string | null>(null);
   const [isCameraOpen, setIsCameraOpen] = React.useState(false);
+  const [analysis, setAnalysis] = React.useState<AiSafeFoodCheckOutput | null>(null);
+  const [analyzing, setAnalyzing] = React.useState(false);
+  const [analysisError, setAnalysisError] = React.useState<string | null>(null);
+
+  const analyzeImage = React.useCallback(async (dataUri: string) => {
+    setAnalyzing(true);
+    setAnalysis(null);
+    setAnalysisError(null);
+    try {
+      const result = await aiSafeFoodCheck(dataUri);
+      setAnalysis(result);
+      if (!result.isFood) {
+        setError(name, { type: 'manual', message: 'This photo does not appear to show food. Please upload a food photo.' });
+      } else if (result.freshness === 'spoiled' || !result.isSafe) {
+        setError(name, { type: 'manual', message: 'AI check: the food appears spoiled or unsafe. Please upload a fresh photo.' });
+      }
+    } catch (e) {
+      // AI unavailable (e.g. missing API key) must not block donations.
+      console.error('Food image check failed:', e);
+      setAnalysisError('AI check is unavailable right now - your photo will still be accepted for review.');
+    } finally {
+      setAnalyzing(false);
+    }
+  }, [name, setError]);
 
   const processFile = React.useCallback((file: File) => {
     // Validate file type against the `accept` prop, which contains MIME types.
@@ -167,11 +192,13 @@ export function ImageUpload({ name, label, accept, maxSize }: ImageUploadProps) 
     clearErrors(name);
     const reader = new FileReader();
     reader.onloadend = () => {
-      setPreview(reader.result as string);
+      const dataUri = reader.result as string;
+      setPreview(dataUri);
+      void analyzeImage(dataUri);
     };
     reader.readAsDataURL(file);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [name, accept, maxSize, setValue, setError, clearErrors]);
+  }, [name, accept, maxSize, setValue, setError, clearErrors, analyzeImage]);
 
 
   const onDrop = React.useCallback(
@@ -202,6 +229,8 @@ export function ImageUpload({ name, label, accept, maxSize }: ImageUploadProps) 
     e.stopPropagation(); // prevent triggering the dropzone
     setValue(name, null, { shouldValidate: true });
     setPreview(null);
+    setAnalysis(null);
+    setAnalysisError(null);
     clearErrors(name);
   };
 
@@ -278,6 +307,43 @@ export function ImageUpload({ name, label, accept, maxSize }: ImageUploadProps) 
           </div>
         )}
       />
+      {analyzing && (
+        <div className="flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Checking your photo with Food Safety AI…
+        </div>
+      )}
+      {analysis && !analyzing && (
+        <div
+          className={cn(
+            'flex items-start gap-2 rounded-md border p-3 text-sm',
+            !analysis.isFood || analysis.freshness === 'spoiled' || !analysis.isSafe
+              ? 'border-red-300 bg-red-50 text-red-800'
+              : analysis.freshness === 'slightly_stale'
+                ? 'border-amber-300 bg-amber-50 text-amber-800'
+                : 'border-emerald-300 bg-emerald-50 text-emerald-800'
+          )}
+        >
+          {!analysis.isFood || analysis.freshness === 'spoiled' || !analysis.isSafe ? (
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          ) : (
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+          )}
+          <div>
+            <p className="font-semibold">
+              {!analysis.isFood
+                ? 'Not food'
+                : `${analysis.foodName} · ${analysis.freshness.replace('_', ' ')}`}
+              <span className="ml-2 font-normal opacity-70">({analysis.confidence}% confidence)</span>
+            </p>
+            <p className="text-xs">{analysis.reason}</p>
+          </div>
+          <Sparkles className="ml-auto h-4 w-4 shrink-0 opacity-50" />
+        </div>
+      )}
+      {analysisError && (
+        <p className="text-xs text-muted-foreground">{analysisError}</p>
+      )}
       {errorMessage && (
         <p className="text-sm font-medium text-destructive">{errorMessage}</p>
       )}

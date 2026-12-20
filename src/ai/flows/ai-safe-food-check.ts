@@ -2,9 +2,8 @@
 /**
  * @fileOverview An AI flow to analyze a food image for identification and safety.
  *
- * This file defines a Genkit flow that uses a generative AI model to analyze
- * an image of food. It identifies the food, assesses its safety, and provides
- * a brief description.
+ * Classifies whether the image actually shows food, assesses freshness
+ * (fresh / slightly stale / spoiled) and reports a confidence score.
  *
  * - aiSafeFoodCheck - The main server action that runs the analysis.
  * - AiSafeFoodCheckInput - The Zod schema for the input (image data URI).
@@ -22,7 +21,10 @@ export type AiSafeFoodCheckInput = z.infer<typeof AiSafeFoodCheckInputSchema>;
 // Define the output schema.
 const AiSafeFoodCheckOutputSchema = z.object({
   foodName: z.string(),
+  isFood: z.boolean(),
+  freshness: z.enum(['fresh', 'slightly_stale', 'spoiled', 'unknown']),
   isSafe: z.boolean(),
+  confidence: z.number().min(0).max(100),
   reason: z.string(),
   description: z.string(),
 });
@@ -44,16 +46,29 @@ const aiSafeFoodCheckPrompt = ai.definePrompt({
   input: {
     schema: promptInputSchema,
   },
-  prompt: `Analyze the image of the food item provided. Determine if it is safe to eat.
-  
-Identify the food, check for signs of spoilage or freshness, and provide an interesting fact.
+  prompt: `Analyze the image provided as a potential food donation photo.
 
-Your response MUST be a single, valid JSON object with the following fields:
+Step 1 - Is it food? Decide whether the image actually shows food or drink
+(a meal, ingredients, packaged food, produce...). People, documents, random
+objects or blank images are NOT food.
+
+Step 2 - Freshness (only if it is food). Look for visible evidence:
+  - fresh: normal color, no mold, crisp/clean appearance
+  - slightly_stale: minor wilting, browning, dryness - still edible
+  - spoiled: mold, heavy discoloration, rot, flies, slime, clearly unsafe
+  - unknown: cannot tell from the image
+
+isSafe must be true only when it is food AND freshness is fresh or slightly_stale.
+
+Your response MUST be a single, valid JSON object with exactly these fields:
 {
-  "foodName": "string",
+  "foodName": "string (or 'Not food' when isFood is false)",
+  "isFood": boolean,
+  "freshness": "fresh" | "slightly_stale" | "spoiled" | "unknown",
   "isSafe": boolean,
-  "reason": "string",
-  "description": "string"
+  "confidence": number between 0 and 100,
+  "reason": "one sentence explaining the verdict",
+  "description": "short description of what you see"
 }
 
 Image:
