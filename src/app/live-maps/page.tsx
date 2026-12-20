@@ -179,7 +179,22 @@ export default function LiveMapsPage() {
         .filter((n) => n.lat && n.lng)
         .forEach((n) => {
           const marker = L.marker([n.lat!, n.lng!], { icon: markerIcons.ngo() })
-            .bindPopup(`<div style="font-family:system-ui;min-width:160px"><b>${n.name}</b><br/><span style="color:#666">${n.type || 'NGO'}</span><br/><span style="color:#2563EB">${n.capacity || 'N/A'} capacity</span></div>`)
+            .bindTooltip(n.name, { direction: 'top', offset: [0, -12], className: 'ngo-tooltip' })
+            .bindPopup(
+              `<div style="font-family:system-ui;min-width:200px;padding:2px 0">
+                <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
+                  <b style="font-size:13px;color:#1e293b">${n.name}</b>
+                  ${n.verified ? '<span style="background:#dcfce7;color:#166534;font-size:9px;font-weight:700;padding:1px 6px;border-radius:999px">✓ VERIFIED</span>' : '<span style="background:#fef3c7;color:#92400e;font-size:9px;font-weight:700;padding:1px 6px;border-radius:999px">PENDING</span>'}
+                </div>
+                <div style="font-size:11px;color:#64748b;text-transform:capitalize;margin-bottom:6px">${(n.type || 'NGO').replace('_', ' ')} · Registered NGO</div>
+                <div style="display:grid;grid-template-columns:auto 1fr;gap:2px 8px;font-size:11px;color:#475569">
+                  <span style="color:#94a3b8">Capacity</span><span><b>${n.capacity ?? 'N/A'}</b> meals</span>
+                  <span style="color:#94a3b8">Rating</span><span><b>${(n.rating ?? 0).toFixed?.(1) ?? n.rating ?? '–'}</b> ★</span>
+                  <span style="color:#94a3b8">Address</span><span>${n.address ?? 'Tamil Nadu'}</span>
+                  <span style="color:#94a3b8">Phone</span><span>${n.phone ?? 'N/A'}</span>
+                </div>
+              </div>`
+            )
             .addTo(map);
           layers.ngos.push(marker);
         });
@@ -251,6 +266,11 @@ export default function LiveMapsPage() {
 
   return (
     <div className="min-h-screen bg-background">
+      <style>{`
+        .ngo-tooltip { background: #1e293b; color: #fff; border: none; font-size: 10px; font-weight: 600; border-radius: 6px; padding: 3px 8px; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+        .ngo-tooltip::before { border-top-color: #1e293b !important; }
+        .leaflet-popup-content-wrapper { border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.15); }
+      `}</style>
       <Header title="Live Maps" />
       <div className="p-4 md:p-6">
         <div className="grid grid-cols-1 xl:grid-cols-[1fr_380px] gap-6">
@@ -340,6 +360,27 @@ export default function LiveMapsPage() {
                     <div className="text-xs text-muted-foreground mt-0.5">Infrastructure</div>
                   </div>
                 </div>
+              </CardContent>
+            </Card>
+
+            <Card className="border-orange-200">
+              <CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-base"><Users className="h-4 w-4 text-blue-500" />Registered NGOs <Badge variant="secondary" className="ml-auto">{mockNGOs.length}</Badge></CardTitle></CardHeader>
+              <CardContent className="max-h-[260px] space-y-1 overflow-y-auto pr-2">
+                {mockNGOs.slice(0, 40).map((n) => (
+                  <button
+                    key={n.id}
+                    type="button"
+                    onClick={() => { if (n.lat && n.lng && mapInstanceRef.current) mapInstanceRef.current.setView([n.lat, n.lng], 13); }}
+                    className="flex w-full items-center gap-2 rounded-md p-2 text-left transition-colors hover:bg-blue-50"
+                  >
+                    <span className={`h-2 w-2 shrink-0 rounded-sm ${n.verified ? 'bg-blue-600' : 'bg-slate-400'}`} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs font-semibold">{n.name}</span>
+                      <span className="block truncate text-[10px] capitalize text-muted-foreground">{n.type?.replace('_', ' ') ?? 'NGO'} · {n.capacity ?? 'N/A'} meals</span>
+                    </span>
+                    {n.verified && <span className="text-[9px] font-bold text-emerald-600">✓</span>}
+                  </button>
+                ))}
               </CardContent>
             </Card>
 
