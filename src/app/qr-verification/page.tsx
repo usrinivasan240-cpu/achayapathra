@@ -15,6 +15,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SecureTokenVerifier } from '@/components/qr/secure-token-verifier';
+import { QRCodeCanvas } from 'qrcode.react';
+import { useFirestore, useUser } from '@/firebase';
+import { useRbac } from '@/contexts/rbac-context';
+import { createQrToken, verifyAndConsumeQrToken } from '@/services/qr-token-service';
+import { logAudit } from '@/lib/audit';
 import {
   QrCode,
   ScanLine,
@@ -26,6 +31,7 @@ import {
   Search,
   History,
   Clock,
+  Loader2,
   User,
   MapPin,
   Package,
@@ -617,77 +623,68 @@ function VerificationResult({
 function QRGenerator() {
   const [selectedType, setSelectedType] = React.useState<'donation' | 'certificate'>('donation');
   const [selectedId, setSelectedId] = React.useState('');
-  const [generated, setGenerated] = React.useState(false);
+  const [payload, setPayload] = React.useState<string | null>(null);
+  const [issuing, setIssuing] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const qrWrapRef = React.useRef<HTMLDivElement>(null);
+  const firestore = useFirestore();
+  const { user } = useUser();
+  const { role } = useRbac();
 
   const items = selectedType === 'donation'
     ? mockDonations.slice(0, 20)
     : mockCertificates.slice(0, 20);
 
-  const handleGenerate = () => {
-    if (selectedId) setGenerated(true);
-  };
+  const generated = !!payload;
 
-  const generateQRSVG = (data: string, size: number = 160) => {
-    const modules = 21;
-    const cellSize = size / modules;
-    let cells: React.ReactNode[] = [];
+  const handleGenerate = async () => {
+    if (!selectedId) return;
+    setError(null);
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
 
-    const seed = data.split('').reduce((acc, c) => acc + c.charCodeAt(0), 0);
-    const pseudoRandom = (i: number, j: number) => {
-      const val = ((seed * (i + 1) * (j + 1) + 12345) % 233280) / 233280;
-      return val > 0.45;
-    };
-
-    for (let i = 0; i < modules; i++) {
-      for (let j = 0; j < modules; j++) {
-        const isFinderPattern =
-          (i < 7 && j < 7) ||
-          (i < 7 && j >= modules - 7) ||
-          (i >= modules - 7 && j < 7);
-
-        if (isFinderPattern) {
-          const isOuter = i === 0 || i === 6 || j === 0 || j === 6 ||
-            i === modules - 7 || i === modules - 1 || j === modules - 7 || j === modules - 1;
-          const isInner = (i >= 2 && i <= 4 && j >= 2 && j <= 4) ||
-            (i >= 2 && i <= 4 && j >= modules - 5 && j <= modules - 3) ||
-            (i >= modules - 5 && i <= modules - 3 && j >= 2 && j <= 4);
-
-          if (isOuter || isInner) {
-            cells.push(
-              <rect
-                key={`${i}-${j}`}
-                x={j * cellSize}
-                y={i * cellSize}
-                width={cellSize}
-                height={cellSize}
-                fill="#1a1a1a"
-                rx={1}
-              />
-            );
-          }
-        } else if (pseudoRandom(i, j)) {
-          cells.push(
-            <rect
-              key={`${i}-${j}`}
-              x={j * cellSize}
-              y={i * cellSize}
-              width={cellSize}
-              height={cellSize}
-              fill="#FF6B35"
-              rx={1}
-              opacity={0.85}
-            />
-          );
-        }
-      }
+    if (selectedType === 'certificate') {
+      setPayload(`${origin}/qr-verification?code=${encodeURIComponent(selectedId)}`);
+      return;
     }
 
-    return (
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} xmlns="http://www.w3.org/2000/svg">
-        <rect width={size} height={size} fill="white" rx={8} />
-        {cells}
-      </svg>
-    );
+    if (!firestore || !user) {
+      setError('Sign in to issue secure QR tokens.');
+      return;
+    }
+    setIssuing(true);
+    try {
+      const donation = mockDonations.find((d) => d.id === selectedId);
+      const rawToken = await createQrToken(firestore, {
+        donationId: selectedId,
+        issuedBy: user.uid,
+        issuedTo: donation?.volunteerId ?? donation?.claimedBy ?? '',
+      });
+      await logAudit(firestore, {
+        actorUserId: user.uid,
+        actorRole: role,
+        action: 'qr.token_created',
+        resourceType: 'donation',
+        resourceId: selectedId,
+      });
+      setPayload(`${origin}/qr-verification?token=${rawToken}`);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setIssuing(false);
+    }
+  };
+
+  const copyPayload = async () => {
+    if (payload) await navigator.clipboard?.writeText(payload);
+  };
+
+  const downloadPng = () => {
+    const canvas = qrWrapRef.current?.querySelector('canvas');
+    if (!canvas) return;
+    const link = document.createElement('a');
+    link.download = `achayapathra-qr-${selectedId.slice(0, 10)}.png`;
+    link.href = canvas.toDataURL('image/png');
+    link.click();
   };
 
   return (
@@ -711,7 +708,7 @@ function QRGenerator() {
           <Button
             variant={selectedType === 'donation' ? 'default' : 'outline'}
             size="sm"
-            onClick={() => { setSelectedType('donation'); setSelectedId(''); setGenerated(false); }}
+            onClick={() => { setSelectedType('donation'); setSelectedId(''); setPayload(null); }}
             className="text-xs font-semibold"
           >
             <Package className="h-3.5 w-3.5 mr-1" />
@@ -720,7 +717,7 @@ function QRGenerator() {
           <Button
             variant={selectedType === 'certificate' ? 'default' : 'outline'}
             size="sm"
-            onClick={() => { setSelectedType('certificate'); setSelectedId(''); setGenerated(false); }}
+            onClick={() => { setSelectedType('certificate'); setSelectedId(''); setPayload(null); }}
             className="text-xs font-semibold"
           >
             <Award className="h-3.5 w-3.5 mr-1" />
@@ -730,7 +727,7 @@ function QRGenerator() {
 
         <select
           value={selectedId}
-          onChange={(e) => { setSelectedId(e.target.value); setGenerated(false); }}
+          onChange={(e) => { setSelectedId(e.target.value); setPayload(null); }}
           className="w-full h-9 px-3 rounded-md border border-input bg-background text-sm font-mono focus:outline-none focus:ring-2 focus:ring-ring"
         >
           <option value="">Select a {selectedType}...</option>
@@ -745,33 +742,49 @@ function QRGenerator() {
 
         <Button
           onClick={handleGenerate}
-          disabled={!selectedId}
+          disabled={!selectedId || issuing}
           className="w-full bg-gradient-to-r from-violet-500 to-purple-500 hover:from-violet-600 hover:to-purple-600"
         >
-          <QrCode className="h-4 w-4 mr-2" />
-          Generate QR Code
+          {issuing ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <QrCode className="h-4 w-4 mr-2" />}
+          {issuing ? 'Issuing secure token…' : 'Generate QR Code'}
         </Button>
 
-        {generated && selectedId && (
+        {error && (
+          <p className="rounded-md border border-red-300 bg-red-50 p-3 text-xs text-red-800">{error}</p>
+        )}
+
+        {generated && selectedId && payload && (
           <div className="flex flex-col items-center gap-3 p-4 rounded-xl bg-violet-50/50 border border-violet-100 animate-in fade-in slide-in-from-bottom-2">
-            {generateQRSVG(selectedId)}
-            <p className="font-mono text-xs text-violet-700 font-bold tracking-wider">{selectedId}</p>
+            <div ref={qrWrapRef} className="rounded-xl bg-white p-3 shadow-sm">
+              <QRCodeCanvas value={payload} size={180} level="M" includeMargin />
+            </div>
+            {selectedType === 'donation' ? (
+              <p className="flex items-center gap-1 text-[11px] font-medium text-violet-700">
+                <Clock className="h-3 w-3" /> Single-use token · expires in 10 minutes · stored in qr_tokens
+              </p>
+            ) : (
+              <p className="flex items-center gap-1 text-[11px] font-medium text-violet-700">
+                <Shield className="h-3 w-3" /> Certificate verification link
+              </p>
+            )}
+            <p className="w-full break-all text-center font-mono text-[10px] text-violet-700">{payload}</p>
             <div className="flex gap-2 w-full">
               <Button
                 variant="outline"
                 size="sm"
                 className="flex-1 text-xs"
-                onClick={() => navigator.clipboard?.writeText(selectedId)}
+                onClick={copyPayload}
               >
                 <Copy className="h-3.5 w-3.5 mr-1" />
-                Copy ID
+                Copy link
               </Button>
               <Button
                 size="sm"
+                onClick={downloadPng}
                 className="flex-1 text-xs bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600"
               >
                 <Download className="h-3.5 w-3.5 mr-1" />
-                Download
+                Download PNG
               </Button>
             </div>
           </div>
@@ -876,6 +889,11 @@ export default function QRVerificationPage() {
     valid: boolean;
   } | null>(null);
   const [scanHistory, setScanHistory] = React.useState<ScanHistoryEntry[]>([]);
+  const [tokenResult, setTokenResult] = React.useState<{ ok: boolean; message: string } | null>(null);
+  const handledToken = React.useRef(false);
+  const firestore = useFirestore();
+  const { user } = useUser();
+  const { role } = useRbac();
 
   const verifyCode = React.useCallback((code: string) => {
     const trimmed = code.trim();
@@ -940,6 +958,49 @@ export default function QRVerificationPage() {
     setVerificationResult({ type: null, data: null, valid: false });
   }, []);
 
+  // Scanned QR URLs land here: ?code=... (certificates) or ?token=... (secure single-use tokens).
+  React.useEffect(() => {
+    if (handledToken.current || !firestore || !user) return;
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('code');
+    const token = params.get('token');
+    if (code) verifyCode(code);
+    if (!token) return;
+    handledToken.current = true;
+    (async () => {
+      const res = await verifyAndConsumeQrToken(firestore, token, user.uid);
+      await logAudit(firestore, {
+        actorUserId: user.uid,
+        actorRole: role,
+        action: res.ok ? 'qr.token_consumed' : 'qr.token_rejected',
+        resourceType: 'qr_token',
+        resourceId: res.donationId ?? 'unknown',
+        metadata: { reason: res.reason, source: 'url' },
+      });
+      if (res.ok && res.donationId) {
+        const donation = mockDonations.find((d) => d.id === res.donationId);
+        if (donation) setVerificationResult({ type: 'donation', data: donation, valid: true });
+      }
+      setScanHistory((prev) => [
+        {
+          id: `scan-${Date.now()}`,
+          code: `${token.slice(0, 12)}…`,
+          type: res.ok ? 'donation' : null,
+          result: res.ok ? 'valid' : 'invalid',
+          timestamp: new Date(),
+          itemName: res.ok ? `Secure token → ${res.donationId}` : undefined,
+        },
+        ...prev,
+      ]);
+      setTokenResult({
+        ok: res.ok,
+        message: res.ok
+          ? `Secure QR token verified and consumed for donation ${res.donationId}.`
+          : `Token rejected: ${res.reason}`,
+      });
+    })();
+  }, [firestore, user, role, verifyCode]);
+
   return (
     <>
       <Header title="QR Verification" />
@@ -999,6 +1060,15 @@ export default function QRVerificationPage() {
             </CardContent>
           </Card>
         </div>
+
+        {tokenResult && (
+          <Card className={`border ${tokenResult.ok ? 'border-emerald-300 bg-emerald-50' : 'border-red-300 bg-red-50'}`}>
+            <CardContent className={`flex items-center gap-2 p-4 text-sm ${tokenResult.ok ? 'text-emerald-800' : 'text-red-800'}`}>
+              {tokenResult.ok ? <CheckCircle2 className="h-5 w-5" /> : <XCircle className="h-5 w-5" />}
+              {tokenResult.message}
+            </CardContent>
+          </Card>
+        )}
 
         <Tabs defaultValue="scan" className="w-full">
           <TabsList className="grid w-full grid-cols-3 h-auto p-1 bg-muted/50 rounded-xl">

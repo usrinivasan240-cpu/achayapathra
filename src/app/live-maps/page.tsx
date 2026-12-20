@@ -17,6 +17,7 @@ import {
   mockDonations, mockNGOs, mockHungerZones, mockBiogasPlants,
   mockFertilizerCentres, mockCities,
 } from '@/lib/data';
+import 'leaflet/dist/leaflet.css';
 
 const TN_CENTER: [number, number] = [10.8, 78.5];
 const TN_ZOOM = 7;
@@ -141,6 +142,8 @@ export default function LiveMapsPage() {
     layersRef.current.boundary = boundary;
 
     updateMapLayers(L, map);
+    // The container can be laid out after init (responsive grid) - force a size sync.
+    requestAnimationFrame(() => map.invalidateSize());
     setMapReady(true);
   }, []);
 
@@ -224,6 +227,20 @@ export default function LiveMapsPage() {
 
   useEffect(() => {
     initMap();
+
+    // Keep tiles aligned when the responsive container resizes.
+    const el = mapRef.current;
+    const observer = el ? new ResizeObserver(() => mapInstanceRef.current?.invalidateSize()) : null;
+    if (el && observer) observer.observe(el);
+
+    return () => {
+      observer?.disconnect();
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove();
+        mapInstanceRef.current = null;
+      }
+      setMapReady(false);
+    };
   }, [initMap]);
 
   useEffect(() => {
