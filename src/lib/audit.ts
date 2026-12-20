@@ -16,6 +16,7 @@ export type AuditAction =
   | 'qr.token_consumed'
   | 'qr.token_rejected'
   | 'settings.updated'
+  | 'rbac.permissions_updated'
   | 'complaint.resolved'
   | 'emergency.created'
   | 'login.denied'

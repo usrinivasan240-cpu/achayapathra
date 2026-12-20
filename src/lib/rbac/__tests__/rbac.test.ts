@@ -8,6 +8,10 @@ import {
   ROLE_CODES,
   ROLE_PERMISSIONS,
   ALL_PERMISSIONS,
+  effectivePermissionsForRole,
+  computeOverride,
+  isEmptyOverride,
+  type PermissionCode,
 } from '../index';
 
 describe('role resolution', () => {
@@ -137,5 +141,43 @@ describe('role definitions', () => {
     for (const role of ROLE_CODES) {
       expect(Array.isArray(ROLE_PERMISSIONS[role])).toBe(true);
     }
+  });
+});
+
+describe('live permission overrides', () => {
+  it('grants and revokes on top of code defaults', () => {
+    const overrides = {
+      NGO: { granted: ['roles.manage' as const], revoked: ['carbon.view' as const] },
+    };
+    const eff = effectivePermissionsForRole('NGO', overrides);
+    expect(eff).toContain('roles.manage');
+    expect(eff).not.toContain('carbon.view');
+    expect(eff).toContain('ngo.view'); // untouched default
+  });
+
+  it('no overrides means code defaults', () => {
+    expect(effectivePermissionsForRole('VOLUNTEER', {})).toEqual(ROLE_PERMISSIONS.VOLUNTEER);
+  });
+
+  it('Super Admin can never be locked out by overrides', () => {
+    const eff = effectivePermissionsForRole('SUPER_ADMIN', {
+      SUPER_ADMIN: { revoked: ALL_PERMISSIONS as unknown as PermissionCode[] },
+    });
+    expect(eff.length).toBe(ALL_PERMISSIONS.length);
+  });
+
+  it('computeOverride produces the minimal diff and round-trips', () => {
+    const desired = [...ROLE_PERMISSIONS.PLATFORM_ADMIN].filter((p) => p !== 'carbon.view');
+    desired.push('roles.manage');
+    const o = computeOverride('PLATFORM_ADMIN', desired);
+    expect(o.granted).toEqual(['roles.manage']);
+    expect(o.revoked).toEqual(['carbon.view']);
+    const eff = effectivePermissionsForRole('PLATFORM_ADMIN', { PLATFORM_ADMIN: o });
+    expect(new Set(eff)).toEqual(new Set(desired));
+  });
+
+  it('unchanged role produces an empty override', () => {
+    const o = computeOverride('GUEST', [...ROLE_PERMISSIONS.GUEST]);
+    expect(isEmptyOverride(o)).toBe(true);
   });
 });

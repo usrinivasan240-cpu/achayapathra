@@ -7,16 +7,17 @@ import { UserProfile } from '@/lib/types';
 import {
   RoleCode,
   PermissionCode,
-  can as roleCan,
-  canAny as roleCanAny,
-  permissionsForRole,
+  RoleOverrides,
+  effectivePermissionsForRole,
   resolveRole,
   isAdminRole,
 } from '@/lib/rbac';
+import { rbacConfigDocRef, RbacConfigDoc } from '@/services/rbac-config-service';
 
 interface RbacState {
   role: RoleCode;
   permissions: readonly PermissionCode[];
+  roleOverrides: RoleOverrides;
   can: (permission: PermissionCode) => boolean;
   canAny: (permissions: readonly PermissionCode[]) => boolean;
   isAdmin: boolean;
@@ -46,6 +47,14 @@ export function RbacProvider({ children }: { children: React.ReactNode }) {
 
   const { data: rolesAdminDoc, isLoading: rolesAdminLoading } = useDoc(rolesAdminRef);
 
+  // Live-editable permission overrides (realtime snapshot).
+  const rbacConfigRef = useMemoFirebase(() => {
+    if (!firestore || !user) return null;
+    return rbacConfigDocRef(firestore);
+  }, [firestore, user]);
+
+  const { data: rbacConfig, isLoading: rbacConfigLoading } = useDoc<RbacConfigDoc>(rbacConfigRef);
+
   const value = useMemo<RbacState>(() => {
     const role = resolveRole({
       legacyRole: profile?.role ?? null,
@@ -58,21 +67,25 @@ export function RbacProvider({ children }: { children: React.ReactNode }) {
     const accountStatus = (profile as (UserProfile & { accountStatus?: string }) | null)?.accountStatus ?? 'active';
     const isSuspended = accountStatus === 'suspended';
 
-    const evaluate = (p: PermissionCode) => !isSuspended && roleCan(role, p);
+    const overrides = rbacConfig?.overrides ?? {};
+    const permissions = effectivePermissionsForRole(role, overrides);
+
+    const evaluate = (p: PermissionCode) => !isSuspended && permissions.includes(p);
 
     return {
       role,
-      permissions: permissionsForRole(role),
+      permissions,
+      roleOverrides: overrides,
       can: evaluate,
-      canAny: (ps) => !isSuspended && roleCanAny(role, ps),
+      canAny: (ps) => !isSuspended && ps.some((p) => permissions.includes(p)),
       // Legacy compatibility: admin flags keep existing admin gates working.
       isAdmin: !isSuspended && isAdminRole(role),
       isSuperAdmin: role === 'SUPER_ADMIN' && !isSuspended,
-      isLoading: isUserLoading || (!!user && (profileLoading || rolesAdminLoading)),
+      isLoading: isUserLoading || (!!user && (profileLoading || rolesAdminLoading || rbacConfigLoading)),
       accountStatus,
       isSuspended,
     };
-  }, [profile, rolesAdminDoc, user, isUserLoading, profileLoading, rolesAdminLoading]);
+  }, [profile, rolesAdminDoc, rbacConfig, user, isUserLoading, profileLoading, rolesAdminLoading, rbacConfigLoading]);
 
   return <RbacContext.Provider value={value}>{children}</RbacContext.Provider>;
 }

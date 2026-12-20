@@ -225,6 +225,15 @@ service cloud.firestore {
     }
 
     // ============================================
+    // RBAC CONFIG - live permission overrides.
+    // Read: members (drives the UI). Write: Super Admin only.
+    // ============================================
+    match /rbac_config/{configId} {
+      allow read: if isActive();
+      allow write: if isSuperAdmin();
+    }
+
+    // ============================================
     // LEGACY ADMIN LIST - own record readable, never client-writable.
     // ============================================
     match /roles_admin/{userId} {

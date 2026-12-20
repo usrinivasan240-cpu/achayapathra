@@ -231,3 +231,24 @@ describe('system settings', () => {
     await assertFails(setDoc(doc(as('pa1'), 'system_settings', 'global'), { emergencyMode: false }));
   });
 });
+
+describe('rbac config (live permission overrides)', () => {
+  it('members can read the config', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'rbac_config', 'role_permissions'), { overrides: {} });
+    });
+    await assertSucceeds(getDoc(doc(as('donor1'), 'rbac_config', 'role_permissions')));
+  });
+
+  it('only super admin can write it', async () => {
+    await assertFails(
+      setDoc(doc(as('pa1'), 'rbac_config', 'role_permissions'), { overrides: { NGO: { granted: ['roles.manage'] } } })
+    );
+    await assertFails(
+      setDoc(doc(as('donor1'), 'rbac_config', 'role_permissions'), { overrides: { INDIVIDUAL_DONOR: { granted: ['roles.manage'] } } })
+    );
+    await assertSucceeds(
+      setDoc(doc(as('sa1'), 'rbac_config', 'role_permissions'), { overrides: { NGO: { granted: ['ai.insights.view'] } } })
+    );
+  });
+});
