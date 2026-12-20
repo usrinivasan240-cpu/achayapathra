@@ -24,6 +24,7 @@ function AppLayout({ children }: { children: React.ReactNode }) {
   const { can, isLoading: rbacLoading, role, isSuspended, accountStatus } = useRbac();
 
   const isPublicPage = ['/', '/signup', '/public-impact'].includes(pathname);
+  const isAuthPage = ['/', '/signup'].includes(pathname);
 
   // Centralized redirect logic
   useEffect(() => {
@@ -34,11 +35,12 @@ function AppLayout({ children }: { children: React.ReactNode }) {
       router.push('/');
     }
 
-    // If logged in and on a public page, redirect to dashboard
-    if (user && isPublicPage) {
+    // If logged in and on a login/signup page, redirect to dashboard
+    // (public informational pages stay reachable while signed in)
+    if (user && isAuthPage) {
       router.push('/dashboard');
     }
-  }, [isUserLoading, user, isPublicPage, router, pathname]);
+  }, [isUserLoading, user, isPublicPage, isAuthPage, router, pathname]);
 
   // Show a global loading spinner while authentication is in progress.
   if (isUserLoading) {
@@ -55,7 +57,7 @@ function AppLayout({ children }: { children: React.ReactNode }) {
   }
 
   // For authenticated users, render the full application layout with navigation.
-  if (user && !isPublicPage) {
+  if (user && !isAuthPage) {
     const requiredPermission = permissionForPath(pathname);
     const content = (() => {
       if (isSuspended) {

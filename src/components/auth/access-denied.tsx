@@ -1,8 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { ShieldX, ArrowLeft, LogIn } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { signOut } from 'firebase/auth';
+import { ShieldX, Globe, LogOut } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useAuth } from '@/firebase';
 
 export function AccessDenied({
   requiredPermission,
@@ -11,6 +14,17 @@ export function AccessDenied({
   requiredPermission?: string;
   role?: string;
 }) {
+  const auth = useAuth();
+  const router = useRouter();
+
+  async function handleSignOut() {
+    try {
+      await signOut(auth);
+    } finally {
+      router.push('/');
+    }
+  }
+
   return (
     <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 p-8 text-center">
       <div className="flex h-16 w-16 items-center justify-center rounded-full bg-destructive/10">
@@ -31,16 +45,21 @@ export function AccessDenied({
           </>
         )}
       </p>
-      <div className="flex gap-3">
-        <Button asChild variant="outline">
-          <Link href="/dashboard">
-            <ArrowLeft className="mr-2 h-4 w-4" /> Back to Dashboard
+      {role === 'GUEST' && (
+        <p className="max-w-md text-sm text-muted-foreground">
+          If you are signed in and still see GUEST, your account has no role record.
+          Sign out and sign in with the Super Admin account, or ask an administrator
+          to assign your role in the Master Control Centre.
+        </p>
+      )}
+      <div className="flex flex-wrap justify-center gap-3">
+        <Button variant="outline" asChild>
+          <Link href="/public-impact">
+            <Globe className="mr-2 h-4 w-4" /> Public Impact
           </Link>
         </Button>
-        <Button asChild>
-          <Link href="/">
-            <LogIn className="mr-2 h-4 w-4" /> Sign in with another account
-          </Link>
+        <Button onClick={handleSignOut}>
+          <LogOut className="mr-2 h-4 w-4" /> Sign out
         </Button>
       </div>
     </div>
